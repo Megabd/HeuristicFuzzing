@@ -1,99 +1,121 @@
-"""JSON5 valid-input-oriented grammar for Fuzzing Book GrammarFuzzer.
+"""A compact, syntax-oriented JSON5 grammar for FuzzingBook GrammarFuzzer.
 
-Based on JSON5 language specification: https://spec.json5.org/
-Designed for grammar-selection experiments, not a full formal implementation
-of every Unicode character or all semantic lexer constraints.
+Sources: https://spec.json5.org/ and ECMAScript 5.1 sections 7.6 and 7.8.
+Names, comments, numbers and escapes are generated from character patterns.
+Duplicate object names are allowed; record their handling separately.
 
-Notably:
-* Comments and whitespace are reachable from <start> and nested values.
-* Hexadecimal with signs is legal JSON5; the Python `json5` SUT may reject
-  negative hexadecimal input (an implementation limitation, not bad grammar).
-* Raw string characters are restricted to a safe representative alphabet.
-* A complete JSON5 language grammar would require additional Unicode coverage.
+The default raw alphabet is Latin-1 plus representatives of identifier categories,
+line separators and supplementary Unicode. String escapes cover every UTF-16
+code unit, including arbitrary surrogate pairs. This is NOT exhaustive coverage
+of every raw Unicode spelling or every unquoted Unicode identifier.
+
+Set FULL_UNICODE = True to enumerate all Unicode scalar values and all legal
+BMP identifier escapes. That profile is much larger and slower for GrammarFuzzer.
+Unicode categories come from Python's unicodedata version: pin Python in runs.
+No length/depth bound is imposed here; the fuzzer supplies its own size budget.
 """
 
+import unicodedata
+
+FULL_UNICODE = False
+_START_CATEGORIES = {"Lu", "Ll", "Lt", "Lm", "Lo", "Nl"}
+_PART_CATEGORIES = _START_CATEGORIES | {"Mn", "Mc", "Nd", "Pc"}
+_LINE_ENDS = "\n\r\u2028\u2029"
+
+if FULL_UNICODE:
+    _raw = [chr(n) for n in range(0x110000) if not 0xD800 <= n <= 0xDFFF]
+else:
+    _raw = [chr(n) for n in range(256)]
+    for category in sorted(_PART_CATEGORIES):
+        _raw.append(next(chr(n) for n in range(256, 0x10000)
+                         if unicodedata.category(chr(n)) == category))
+    _raw += ["\u2028", "\u2029", chr(0x10000)]
+    _raw = list(dict.fromkeys(_raw))
+
+_id_start = [c for c in _raw if c in "_$" or unicodedata.category(c) in _START_CATEGORIES]
+_id_part = [c for c in _raw if c in "_$\u200c\u200d" or unicodedata.category(c) in _PART_CATEGORIES]
+_id_part = list(dict.fromkeys(_id_part + ["\u200c", "\u200d"]))
+
+
+def _identifier_escape(c):
+    # Each hex letter can use either case; decoded characters remain valid here.
+    return "\\u" + "".join(f"<hex-{d}>" if d in "abcdef" else d
+                           for d in f"{ord(c):04x}")
+
+
 JSON5_GRAMMAR = {
-    "<start>": ["<value>"],
+    "<start>": ["<gap><value><gap><eof-comment>"],
+    "<value>": ["null", "true", "false", "<number>", "<string>", "<array>", "<object>"],
 
-    # Each value can be surrounded by JSON5 whitespace and comments.
-    "<value>": [
-        "<gap>null<gap>", "<gap>true<gap>", "<gap>false<gap>",
-        "<gap><number><gap>", "<gap><string><gap>",
-        "<gap><array><gap>", "<gap><object><gap>",
-    ],
-    "<gap>": ["", " ", "\t", "\n", "\r\n", "\u00a0", "\u2028", "\u2002", "\u2029",
-              "/* comment */", "/*multi\nline*/", "// comment\n", " <gap>"],
+    # Whitespace/comments can appear between every pair of tokens.
+    "<gap>": ["", "<trivia><gap>"],
+    "<trivia>": ["<whitespace>", "<line-comment>", "<block-comment>"],
+    "<whitespace>": list(dict.fromkeys(list(" \t\v\f\r\n\u2028\u2029\ufeff") +
+                        [chr(n) for n in range(0x110000)
+                         if unicodedata.category(chr(n)) == "Zs"])),
+    "<line-end>": ["\n", "\r", "\r\n", "\u2028", "\u2029"],
+    "<line-comment>": ["//<line-chars><line-end>"],
+    "<eof-comment>": ["", "//<line-chars>"],
+    "<line-chars>": ["", "<line-char><line-chars>"],
+    "<line-char>": [c for c in _raw if c not in _LINE_ENDS],
+    # A slash following a star closes the comment; nested comments aren't parsed.
+    "<block-comment>": ["/*<block-rest>"],
+    "<block-rest>": ["<block-char><block-rest>", "*<block-after-star>"],
+    "<block-after-star>": ["/", "*<block-after-star>", "<block-other><block-rest>"],
+    "<block-char>": [c for c in _raw if c != "*"],
+    "<block-other>": [c for c in _raw if c not in "*/"],
 
-    "<array>": [
-        "[<gap>]", "[<gap><elements><gap>]", "[<gap><elements><gap>,<gap>]",
-    ],
-    "<elements>": ["<value>", "<value><gap>,<elements>"],
-
-    "<object>": [
-        "{<gap>}", "{<gap><members><gap>}", "{<gap><members><gap>,<gap>}",
-    ],
-    "<members>": ["<key><gap>:<value>", "<key><gap>:<value><gap>,<members>"],
+    "<array>": ["[<gap>]", "[<gap><elements><trailing-comma>]"],
+    "<elements>": ["<value><gap>", "<value><gap>,<gap><elements>"],
+    "<object>": ["{<gap>}", "{<gap><members><trailing-comma>}"],
+    "<members>": ["<member>", "<member>,<gap><members>"],
+    "<member>": ["<key><gap>:<gap><value><gap>"],
+    "<trailing-comma>": ["", ",<gap>"],
     "<key>": ["<string>", "<identifier>"],
-    "<identifier>": [
-        "name", "true", "false", "null", "Infinity", "NaN", "default",
-        "<identifier-start><identifier-rest>",
-    ],
-    "<identifier-start>": [
-    "a", "Z", "_", "$", "é", "Ω", "中", "\\u0061",
-    "ʰ",   # Lm - Modifier letter
-    "ǅ",   # Lt - Titlecase letter
-    "Ⅳ",   # Nl - Letter number
-    ],
-    "<identifier-rest>": ["", "<identifier-char><identifier-rest>"],
-    "<identifier-char>": [
-    "a", "b", "Z", "9", "0", "_", "$", "é", "中", "\u200c", "\u200d",
-    "\u0301",  # Mn - Nonspacing combining mark
-    "\u093E",  # Mc - Spacing combining mark
-    "٣",       # Nd - Arabic-Indic digit
-    "‿",       # Pc - Connector punctuation
-    ],
+    "<identifier>": ["<identifier-start><identifier-rest>"],
+    "<identifier-start>": ["<id-start-char>", "<id-start-escape>"],
+    "<identifier-rest>": ["", "<identifier-part><identifier-rest>"],
+    "<identifier-part>": ["<id-part-char>", "<id-part-escape>"],
+    "<id-start-char>": _id_start,
+    "<id-part-char>": _id_part,
+    "<id-start-escape>": [_identifier_escape(c) for c in _id_start if ord(c) <= 0xFFFF],
+    "<id-part-escape>": [_identifier_escape(c) for c in _id_part if ord(c) <= 0xFFFF],
 
-    "<number>": [
-        "<sign><decimal>", "<sign><hex-number>",
-        "<sign>Infinity", "<sign>NaN",
-    ],
+    "<number>": ["<sign><decimal>", "<sign><hex-number>", "<sign>Infinity", "<sign>NaN"],
     "<sign>": ["", "+", "-"],
-    "<decimal>": [
-        "<integer>", "<integer>.<digits>", "<integer>.",
-        ".<positive-digits>", "<integer><exponent>",
-        "<integer>.<digits><exponent>", ".<positive-digits><exponent>",
-    ],
+    "<decimal>": ["<integer><exponent-opt>", "<integer>.<digits><exponent-opt>",
+                  ".<digits-one><exponent-opt>"],
     "<integer>": ["0", "<nonzero><digits>"],
     "<digits>": ["", "<digit><digits>"],
-    "<positive-digits>": ["<digit>", "<digit><positive-digits>"],
+    "<digits-one>": ["<digit><digits>"],
     "<digit>": list("0123456789"),
     "<nonzero>": list("123456789"),
-    "<exponent>": ["e<sign><positive-digits>", "E<sign><positive-digits>"],
+    "<exponent-opt>": ["", "<exponent>"],
+    "<exponent>": ["e<sign><digits-one>", "E<sign><digits-one>"],
     "<hex-number>": ["0x<hex-digits>", "0X<hex-digits>"],
     "<hex-digits>": ["<hex>", "<hex><hex-digits>"],
-    "<hex>": list("0123456789abcdefABCDEF"),
+    "<hex>": list("0123456789") + [f"<hex-{c}>" for c in "abcdef"],
+    **{f"<hex-{c}>": [c, c.upper()] for c in "abcdef"},
 
-    "<string>": [
-        '"<double-chars>"', "'<single-chars>'",
-        # The \0 escape is only introduced at the end of a string to avoid \0[0-9].
-        '"<double-chars>\\0"', "'<single-chars>\\0'",
-    ],
-    "<double-chars>": ["", "<double-char><double-chars>"],
-    "<single-chars>": ["", "<single-char><single-chars>"],
-    "<double-char>": ["<plain-char>", "'", "<double-escape>"],
-    "<single-char>": ["<plain-char>", '"', "<single-escape>"],
-    "<plain-char>": [chr(i) for i in range(32, 127) if chr(i) not in ('"', "'", "\\")] + ["é", "Ω", "中", "🎼"],
-    "<double-escape>": [
-        "\\\\", "\\\"", "\\'", "\\/", "\\n", "\\r", "\\t", "\\v", "\\b", "\\f",
-        "\\x41", "\\xE9", "\\u0041", "\\u03A9", "\\uD83C\\uDFBC",
-        "\\\n", "\\\r\n",
-    ],
-    "<single-escape>": [
-        "\\\\", "\\'", "\\\"", "\\/", "\\n", "\\r", "\\t", "\\v", "\\b", "\\f",
-        "\\x41", "\\xE9", "\\u0041", "\\u03A9", "\\uD83C\\uDFBC",
-        "\\\n", "\\\r\n",
-    ],
+    "<string>": ['"<double-chars>"', "'<single-chars>'"],
+    "<double-chars>": ["", "<double-char><double-chars>", "\\0<double-after-zero>"],
+    "<single-chars>": ["", "<single-char><single-chars>", "\\0<single-after-zero>"],
+    # Enforce the immediate lookahead restriction on \0 without limiting it to EOF.
+    "<double-after-zero>": ["", "<double-nondigit><double-chars>", "\\0<double-after-zero>"],
+    "<single-after-zero>": ["", "<single-nondigit><single-chars>", "\\0<single-after-zero>"],
+    "<double-char>": ["<double-raw>", "<escape>"],
+    "<single-char>": ["<single-raw>", "<escape>"],
+    "<double-nondigit>": ["<double-raw-nondigit>", "<escape>"],
+    "<single-nondigit>": ["<single-raw-nondigit>", "<escape>"],
+    "<double-raw>": [c for c in _raw if c not in '\\"\r\n'],
+    "<single-raw>": [c for c in _raw if c not in "\\'\r\n"],
+    "<double-raw-nondigit>": [c for c in _raw if c not in '\\"\r\n0123456789'],
+    "<single-raw-nondigit>": [c for c in _raw if c not in "\\'\r\n0123456789"],
+    "<escape>": ["\\<simple-escape>", "\\<non-escape-char>",
+                 "\\x<hex><hex>", "\\u<hex><hex><hex><hex>", "\\<line-end>"],
+    "<simple-escape>": list("'\"\\bfnrtv"),
+    "<non-escape-char>": [c for c in _raw if c not in "'\"\\bfnrtv0123456789xu" + _LINE_ENDS],
 }
 
-# FuzzingBook-compatible default name retained for callers that expect GRAMMAR.
 GRAMMAR = JSON5_GRAMMAR
+

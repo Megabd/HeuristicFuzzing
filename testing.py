@@ -123,6 +123,13 @@ def run_experiment(sut, strategy):
     directory=str(output_dir / f"{run_id}_{sut.value}_{strategy.value}_html"),
     include=parser_files,
     show_contexts=False)
+    cov.json_report(
+    include=parser_files,
+    outfile=str(
+        output_dir / f"{run_id}_{sut.value}_{strategy.value}_coverage.json"
+    ),
+    pretty_print=True
+)
 
 
 # PowerShell arguments
