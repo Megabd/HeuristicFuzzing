@@ -38,11 +38,15 @@ def run_experiment(sut, strategy):
     else [parser_file]
     )
 
-    generator = STRATEGY_CLASSES[strategy](
-        trim_grammar(grammar),
-        start_symbol="<start>",
-        max_nonterminals=MAX_NONTERMINALS
-    )
+    if (strategy == Strategy.RANDOM):
+        generator = STRATEGY_CLASSES[strategy](
+        )
+    else:
+        generator = STRATEGY_CLASSES[strategy](
+            trim_grammar(grammar),
+            start_symbol="<start>",
+            max_nonterminals=MAX_NONTERMINALS
+        )
 
     # Coverage checkpoints
     checkpoints = {1, 5, 10, 25, 50, 100, MAX_TESTS}
@@ -57,6 +61,7 @@ def run_experiment(sut, strategy):
     accepted = rejected = crashes = 0
     total_time = 0.0
     mutated_count = 0
+    fuzzLength = []
     
     for i in range(1, MAX_TESTS + 1):
         start_time = time.perf_counter()
@@ -67,6 +72,8 @@ def run_experiment(sut, strategy):
             for _ in range(random.randint(1, MAX_MUTATIONS)):
                 generated = mutate(generated)
             mutated_count += 1
+
+        fuzzLength.append(len(generated))
 
         cov.start()
         try:
@@ -100,7 +107,9 @@ def run_experiment(sut, strategy):
                 "rejected": rejected,
                 "crashes": crashes,
                 "mutated": mutated_count,
+                "fuzzLength": fuzzLength.copy()
             })
+            fuzzLength.clear()
 
     cov.save()
 

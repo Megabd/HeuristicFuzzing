@@ -6,6 +6,7 @@ import tomlkit
 
 from fuzzingbook.GrammarFuzzer import GrammarFuzzer
 from fuzzer import HeuristicGrammarFuzzerFrequency
+from fuzzingbook.Fuzzer import RandomFuzzer
 from Grammar.json5_grammar import JSON5_GRAMMAR
 from Grammar.toml_grammar import TOML_GRAMMAR
 from toml_sort.tomlsort import (
@@ -173,11 +174,13 @@ SUT_CONFIG = {
 
 
 class Strategy(Enum):
+    RANDOM = "random"
     BASELINE = "baseline"
     HEURISTIC = "heuristic"
 
 
 STRATEGY_CLASSES = {
+    Strategy.RANDOM: RandomFuzzer,
     Strategy.BASELINE: GrammarFuzzer,
     Strategy.HEURISTIC: HeuristicGrammarFuzzerFrequency
 }
@@ -185,7 +188,7 @@ STRATEGY_CLASSES = {
 
 DEFAULT_SUT = SUT.JSON5
 DEFAULT_STRATEGY = Strategy.BASELINE
-MAX_TESTS = 10000
+MAX_TESTS = 100
 MAX_NONTERMINALS = 30
 MUTATION_RATE = 0.30
 MAX_MUTATIONS = 3
