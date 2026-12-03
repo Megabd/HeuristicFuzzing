@@ -14,27 +14,6 @@ from fuzzingbook.GrammarFuzzer import tree_to_string
 
 
 
-
-def baseLineFuzz(isJson5 : bool):
-    if isJson5:
-        Grammar = trim_grammar(JSON5_GRAMMAR)
-        return GrammarFuzzer(Grammar, start_symbol="<value>", max_nonterminals=10).fuzz()
-    else:
-        Grammar = trim_grammar(TOML_GRAMMAR)
-        return GrammarFuzzer(Grammar, start_symbol="<start>", max_nonterminals=10).fuzz()
-
-def heuristicFuzz(isJson5 : bool):
-    if isJson5:
-        Grammar = trim_grammar(JSON5_GRAMMAR)
-        return HeuristicGrammarFuzzer(Grammar, start_symbol="<value>", max_nonterminals=30).fuzz()
-    else:
-        Grammar = trim_grammar(TOML_GRAMMAR)
-        return HeuristicGrammarFuzzer(Grammar, start_symbol="<start>", max_nonterminals=10).fuzz()
-
-
-
-
-
 import random
 import math
 from collections import defaultdict
@@ -56,6 +35,9 @@ class HeuristicGrammarFuzzerFrequency(GrammarFuzzer):
 
         self.production_counts = defaultdict(int)
 
+        for nonterminal, productions in grammar.items():
+            for production in productions:
+                self.production_counts[(nonterminal, production)] = 0
         # "max", "weighted", or "random"
         self.selection = selection
 
