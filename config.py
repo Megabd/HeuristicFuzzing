@@ -6,6 +6,8 @@ import tomlkit
 
 from fuzzingbook.GrammarFuzzer import GrammarFuzzer
 from fuzzer import HeuristicGrammarFuzzerFrequency
+from fuzzer import HeuristicGrammarFuzzerComplex
+from fuzzer import HeuristicGrammarFuzzerSimple
 from fuzzingbook.Fuzzer import RandomFuzzer
 from Grammar.json5_grammar import JSON5_GRAMMAR
 from Grammar.toml_grammar import TOML_GRAMMAR
@@ -182,7 +184,7 @@ class Strategy(Enum):
 STRATEGY_CLASSES = {
     Strategy.RANDOM: RandomFuzzer,
     Strategy.BASELINE: GrammarFuzzer,
-    Strategy.HEURISTIC: HeuristicGrammarFuzzerFrequency
+    Strategy.HEURISTIC: HeuristicGrammarFuzzerSimple
 }
 
 
