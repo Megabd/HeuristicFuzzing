@@ -65,8 +65,16 @@ def run_experiment(sut, strategy):
     
     for i in range(1, MAX_TESTS + 1):
         start_time = time.perf_counter()
-        generated = generator.fuzz()
 
+        
+        if (strategy == Strategy.HEURISTICCOVERAGE): 
+            pct = cov.report(
+                                    include= parser_files,
+                                    file=io.StringIO()
+                                )
+            generated = generator.fuzz(pct)
+        else:
+             generated = generator.fuzz()
         # Occasionally mutate the grammar-generated input
         if random.random() < MUTATION_RATE:
             for _ in range(random.randint(1, MAX_MUTATIONS)):

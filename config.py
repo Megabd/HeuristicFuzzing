@@ -5,9 +5,10 @@ import json5
 import tomlkit
 
 from fuzzingbook.GrammarFuzzer import GrammarFuzzer
-from fuzzer import HeuristicGrammarFuzzerFrequency
-from fuzzer import HeuristicGrammarFuzzerComplex
-from fuzzer import HeuristicGrammarFuzzerSimple
+from fregProductFuzzer import HeuristicGrammarFuzzerProductionFreq
+from fregSymbolFuzzer import HeuristicGrammarFuzzerSymbolFreq
+from covFuzzer import HeuristicGrammarFuzzerCoverage
+
 from fuzzingbook.Fuzzer import RandomFuzzer
 from Grammar.json5_grammar import JSON5_GRAMMAR
 from Grammar.toml_grammar import TOML_GRAMMAR
@@ -178,19 +179,23 @@ SUT_CONFIG = {
 class Strategy(Enum):
     RANDOM = "random"
     BASELINE = "baseline"
-    HEURISTIC = "heuristic"
+    HEURISTICFREQSIMPLE = "heuristic frequency simple",
+    HEURISTICFREQCOMPLEX = "heuristic frequency complex",
+    HEURISTICCOVERAGE = "heuristic coverage"
 
 
 STRATEGY_CLASSES = {
     Strategy.RANDOM: RandomFuzzer,
     Strategy.BASELINE: GrammarFuzzer,
-    Strategy.HEURISTIC: HeuristicGrammarFuzzerSimple
+    Strategy.HEURISTICFREQSIMPLE: HeuristicGrammarFuzzerSymbolFreq,
+    Strategy.HEURISTICFREQCOMPLEX: HeuristicGrammarFuzzerProductionFreq,
+    Strategy.HEURISTICCOVERAGE: HeuristicGrammarFuzzerCoverage
 }
 
 
 DEFAULT_SUT = SUT.JSON5
 DEFAULT_STRATEGY = Strategy.BASELINE
-MAX_TESTS = 5000
+MAX_TESTS = 1000
 MAX_NONTERMINALS = 30
 MUTATION_RATE = 0.30
 MAX_MUTATIONS = 3
