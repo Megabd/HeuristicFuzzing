@@ -4,20 +4,22 @@ from enum import Enum
 import json5
 import tomlkit
 
-from fuzzingbook.GrammarFuzzer import GrammarFuzzer
-from fuzzer import (
-    HeuristicGrammarFuzzerFrequency,
-    HeuristicGrammarFuzzerRepetition,
-    HeuristicGrammarFuzzerSubtreeReuse,
-    HeuristicGrammarFuzzerDepth,
-)
-from fregProductFuzzer import HeuristicGrammarFuzzerProductionFreq
-from fregSymbolFuzzer import HeuristicGrammarFuzzerSymbolFreq
-from covFuzzer import HeuristicGrammarFuzzerCoverage
-
 from fuzzingbook.Fuzzer import RandomFuzzer
+from fuzzingbook.Grammars import trim_grammar
+
+from fuzzer import (
+    HeuristicFuzzer,
+    ProductionFreq,
+    SymbolFreq,
+    Repetition,
+    SubtreeReuse,
+    Recursion,
+    Coverage,
+)
+
 from Grammar.json5_grammar import JSON5_GRAMMAR
 from Grammar.toml_grammar import TOML_GRAMMAR
+
 from toml_sort.tomlsort import (
     TomlSort,
     CommentConfiguration,
@@ -25,8 +27,6 @@ from toml_sort.tomlsort import (
     FormattingConfiguration,
     SortOverrideConfiguration,
 )
-from io import BytesIO, StringIO
-from fuzzingbook.Grammars import trim_grammar
 
 class SUT(Enum):
     JSON5 = "json5"
@@ -146,46 +146,50 @@ SUT_CONFIG = {
 class Strategy(Enum):
     RANDOM = "random"
     BASELINE = "baseline"
-    REPEAT = "repeat"
+    PRODUCTION_FREQ = "production_freq"
+    SYMBOL_FREQ = "symbol_freq"
+    REPETITION = "repetition"
     REUSE = "reuse"
-    RECUR = "recur"
-    HEURISTICFREQSIMPLE = "heuristic frequency simple",
-    HEURISTICFREQCOMPLEX = "heuristic frequency complex",
-    HEURISTICCOVERAGE = "heuristic coverage"
+    RECURSION = "recursion"
+    COVERAGE = "coverage"
     
-
-
 STRATEGY_CLASSES = {
     Strategy.RANDOM: RandomFuzzer,
-    Strategy.BASELINE: GrammarFuzzer,
-    Strategy.HEURISTIC: HeuristicGrammarFuzzerFrequency,
-    Strategy.REPEAT: HeuristicGrammarFuzzerRepetition,
-    Strategy.REUSE: HeuristicGrammarFuzzerSubtreeReuse,
-    Strategy.RECUR: HeuristicGrammarFuzzerDepth,
-    Strategy.HEURISTICFREQSIMPLE: HeuristicGrammarFuzzerSymbolFreq,
-    Strategy.HEURISTICFREQCOMPLEX: HeuristicGrammarFuzzerProductionFreq,
-    Strategy.HEURISTICCOVERAGE: HeuristicGrammarFuzzerCoverage
+    Strategy.BASELINE: HeuristicFuzzer,
+    Strategy.PRODUCTION_FREQ: ProductionFreq,
+    Strategy.SYMBOL_FREQ: SymbolFreq,
+    Strategy.REPETITION: Repetition,
+    Strategy.REUSE: SubtreeReuse,
+    Strategy.RECURSION: Recursion,
+    Strategy.COVERAGE: Coverage,
 }
 
 
+# Experiment settings
 DEFAULT_SUT = SUT.JSON5
 DEFAULT_STRATEGY = Strategy.BASELINE
 MAX_TESTS = 5000
+
+# Generation settings
 MAX_NONTERMINALS = 100
+MAX_STEPS = 200
+
+# Mutation settings
 MUTATION_RATE = 0.30
 TREE_MUTATION_RATE = 0.25
 MAX_MUTATIONS = 3
 
 
-# If it is not a grammar based fuzzer, return it, otherwise, constructor stuff
+# Initialize the selected fuzzer
 def create_generator(strategy, grammar):
     generator_class = STRATEGY_CLASSES[strategy]
 
-    if issubclass(generator_class, GrammarFuzzer):
+    if issubclass(generator_class, HeuristicFuzzer):
         return generator_class(
             trim_grammar(grammar),
             start_symbol="<start>",
-            max_nonterminals=MAX_NONTERMINALS
+            max_nonterminals=MAX_NONTERMINALS,
+            max_steps=MAX_STEPS
         )
 
     return generator_class()

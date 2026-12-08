@@ -1,4 +1,3 @@
-
 import io
 import coverage
 import csv
@@ -6,12 +5,10 @@ import time
 import argparse
 from pathlib import Path
 from datetime import datetime
-from config import create_generator
-from mutation import mutate_input
 
-# Capture initialization coverage
+# Capture coverage of SUT initialization
 import_cov = coverage.Coverage(
-    source=["json5", "tomlkit", "toml_sort", "ruamel.yaml"],
+    source=["json5", "tomlkit", "toml_sort"],
     branch=True,
     data_file=None
 )
@@ -19,52 +16,62 @@ import_cov = coverage.Coverage(
 import_cov.start()
 
 from config import (
-    SUT, SUT_CONFIG,
-    Strategy, STRATEGY_CLASSES,
-    DEFAULT_SUT, DEFAULT_STRATEGY,
-    MAX_TESTS, MAX_NONTERMINALS,
-    MUTATION_RATE, MAX_MUTATIONS,
-    TREE_MUTATION_RATE
+    SUT,
+    SUT_CONFIG,
+    Strategy,
+    DEFAULT_SUT,
+    DEFAULT_STRATEGY,
+    MAX_TESTS,
+    MUTATION_RATE,
+    MAX_MUTATIONS,
+    TREE_MUTATION_RATE,
+    create_generator
 )
 
 import_cov.stop()
 
+from mutation import mutate_input
+
 
 def run_experiment(sut, strategy):
-    grammar, parser, module, parser_file = SUT_CONFIG[sut]
+    grammar, parser, _, parser_file = SUT_CONFIG[sut]
 
     parser_files = (
-    parser_file if isinstance(parser_file, list)
-    else [parser_file]
+        parser_file if isinstance(parser_file, list)
+        else [parser_file]
     )
 
     generator = create_generator(strategy, grammar)
+    requires_coverage = getattr(generator, "requires_coverage", False)
 
     # Coverage checkpoints
     checkpoints = {1, 5, 10, 25, 50, 100, MAX_TESTS}
     checkpoints.update(range(200, MAX_TESTS + 1, 100))
 
-    cov = coverage.Coverage(include=parser_files, branch=True)
-
+    # Include initialization coverage
+    cov = coverage.Coverage(
+        include=parser_files,
+        branch=True,
+        data_file=None
+    )
     cov.get_data().update(import_cov.get_data())
+
+    # Initialize coverage feedback
+    if requires_coverage:
+        generator.update_coverage(
+            cov.report(include=parser_files, file=io.StringIO())
+        )
+
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
 
     results = []
     accepted = rejected = crashes = 0
     total_time = 0.0
     mutated_count = 0
-    fuzzLength = []
-    
+    fuzz_lengths = []
+
     for i in range(1, MAX_TESTS + 1):
         start_time = time.perf_counter()
-
-        # Provide coverage feedback if supported
-        if hasattr(generator, "update_coverage"):
-            coverage_pct = cov.report(
-                include=parser_files,
-                file=io.StringIO()
-            )
-            generator.update_coverage(coverage_pct)
 
         # Generate input
         generated = generator.fuzz()
@@ -80,9 +87,11 @@ def run_experiment(sut, strategy):
         )
 
         mutated_count += int(mutated)
-        fuzzLength.append(len(generated))
+        fuzz_lengths.append(len(generated))
 
+        # Execute input and measure coverage
         cov.start()
+
         try:
             parser(generated)
             accepted += 1
@@ -95,14 +104,22 @@ def run_experiment(sut, strategy):
 
         finally:
             cov.stop()
-            total_time += time.perf_counter() - start_time
 
-        if i in checkpoints:
+        # Calculate coverage when needed
+        if requires_coverage or i in checkpoints:
             pct = cov.report(
-                include= parser_files,
+                include=parser_files,
                 file=io.StringIO()
             )
 
+        # Provide coverage feedback
+        if requires_coverage:
+            generator.update_coverage(pct)
+
+        total_time += time.perf_counter() - start_time
+
+        # Record results at checkpoints
+        if i in checkpoints:
             results.append({
                 "run_id": run_id,
                 "parser": sut.value,
@@ -114,13 +131,12 @@ def run_experiment(sut, strategy):
                 "rejected": rejected,
                 "crashes": crashes,
                 "mutated": mutated_count,
-                "fuzzLength": fuzzLength.copy()
+                "fuzzLength": fuzz_lengths.copy()
             })
-            fuzzLength.clear()
 
-    cov.save()
+            fuzz_lengths.clear()
 
-    # Export CSV
+    # Export results
     output_dir = Path("results")
     output_dir.mkdir(exist_ok=True)
 
@@ -131,24 +147,32 @@ def run_experiment(sut, strategy):
         writer.writeheader()
         writer.writerows(results)
 
+    # Print experiment summary
     print(f"{sut.value} / {strategy.value}:")
     print(f"  Coverage: {pct:.2f}% | Time: {total_time:.3f}s")
     print(f"  Accepted: {accepted} | Rejected: {rejected} | Crashes: {crashes}")
+    print(f"  Mutated: {mutated_count}")
     print(f"  Saved: {filename}\n")
+
+    # Export coverage reports
     cov.html_report(
-    directory=str(output_dir / f"{run_id}_{sut.value}_{strategy.value}_html"),
-    include=parser_files,
-    show_contexts=False)
+        directory=str(
+            output_dir / f"{run_id}_{sut.value}_{strategy.value}_html"
+        ),
+        include=parser_files,
+        show_contexts=False
+    )
+
     cov.json_report(
-    include=parser_files,
-    outfile=str(
-        output_dir / f"{run_id}_{sut.value}_{strategy.value}_coverage.json"
-    ),
-    pretty_print=True
-)
+        include=parser_files,
+        outfile=str(
+            output_dir / f"{run_id}_{sut.value}_{strategy.value}_coverage.json"
+        ),
+        pretty_print=True
+    )
 
 
-# PowerShell arguments
+# Command-line arguments
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
 
