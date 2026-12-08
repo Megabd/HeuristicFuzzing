@@ -58,11 +58,19 @@ def run_experiment(sut, strategy):
     for i in range(1, MAX_TESTS + 1):
         start_time = time.perf_counter()
 
+        # Provide coverage feedback if supported
+        if hasattr(generator, "update_coverage"):
+            coverage_pct = cov.report(
+                include=parser_files,
+                file=io.StringIO()
+            )
+            generator.update_coverage(coverage_pct)
+
         # Generate input
         generated = generator.fuzz()
         tree = getattr(generator, "derivation_tree", None)
 
-        # mutate input
+        # Mutate input
         generated, mutated = mutate_input(
             generated,
             tree,

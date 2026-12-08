@@ -11,6 +11,10 @@ from fuzzer import (
     HeuristicGrammarFuzzerSubtreeReuse,
     HeuristicGrammarFuzzerDepth,
 )
+from fregProductFuzzer import HeuristicGrammarFuzzerProductionFreq
+from fregSymbolFuzzer import HeuristicGrammarFuzzerSymbolFreq
+from covFuzzer import HeuristicGrammarFuzzerCoverage
+
 from fuzzingbook.Fuzzer import RandomFuzzer
 from Grammar.json5_grammar import JSON5_GRAMMAR
 from Grammar.toml_grammar import TOML_GRAMMAR
@@ -142,10 +146,13 @@ SUT_CONFIG = {
 class Strategy(Enum):
     RANDOM = "random"
     BASELINE = "baseline"
-    HEURISTIC = "heuristic"
     REPEAT = "repeat"
     REUSE = "reuse"
     RECUR = "recur"
+    HEURISTICFREQSIMPLE = "heuristic frequency simple",
+    HEURISTICFREQCOMPLEX = "heuristic frequency complex",
+    HEURISTICCOVERAGE = "heuristic coverage"
+    
 
 
 STRATEGY_CLASSES = {
@@ -155,6 +162,9 @@ STRATEGY_CLASSES = {
     Strategy.REPEAT: HeuristicGrammarFuzzerRepetition,
     Strategy.REUSE: HeuristicGrammarFuzzerSubtreeReuse,
     Strategy.RECUR: HeuristicGrammarFuzzerDepth,
+    Strategy.HEURISTICFREQSIMPLE: HeuristicGrammarFuzzerSymbolFreq,
+    Strategy.HEURISTICFREQCOMPLEX: HeuristicGrammarFuzzerProductionFreq,
+    Strategy.HEURISTICCOVERAGE: HeuristicGrammarFuzzerCoverage
 }
 
 
