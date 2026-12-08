@@ -5,7 +5,12 @@ import json5
 import tomlkit
 
 from fuzzingbook.GrammarFuzzer import GrammarFuzzer
-from fuzzer import HeuristicGrammarFuzzerFrequency
+from fuzzer import (
+    HeuristicGrammarFuzzerFrequency,
+    HeuristicGrammarFuzzerRepetition,
+    HeuristicGrammarFuzzerSubtreeReuse,
+    HeuristicGrammarFuzzerDepth,
+)
 from fuzzingbook.Fuzzer import RandomFuzzer
 from Grammar.json5_grammar import JSON5_GRAMMAR
 from Grammar.toml_grammar import TOML_GRAMMAR
@@ -17,14 +22,12 @@ from toml_sort.tomlsort import (
     SortOverrideConfiguration,
 )
 from io import BytesIO, StringIO
-from ruamel.yaml import YAML
-
+from fuzzingbook.Grammars import trim_grammar
 
 class SUT(Enum):
     JSON5 = "json5"
     TOML = "toml"
     TOMLSORT = "tomlsort"
-    YAML = "yaml"
 
 JSON5_CONFIGS = [
     {"strict": True, "consume_trailing": True},
@@ -83,37 +86,6 @@ TOMLSORT_CONFIGS = [
     },
 ]
 
-YAML_CONFIGS = [
-    {},
-    {"default_flow_style": True, "width": 20},
-    {"default_flow_style": False},
-    {"canonical": True},
-    {"default_style": "'", "width": 20},
-    {"default_style": '"', "allow_unicode": False, "width": 20},
-    {"default_style": "|", "default_flow_style": False},
-    {"default_style": ">", "default_flow_style": False, "width": 20},
-    {"version": (1, 2), "explicit_start": True, "explicit_end": True, "line_break": "\r\n"},
-    {"version": (1, 1)},
-    {"tags": {"!e!": "tag:example.org,2026:"}},
-    # A binary stream is necessary to exercise the emitter's encoding paths.
-    {"encoding": "utf-16-le", "allow_unicode": False, "width": 20},
-]
-
-
-def yaml_sut(source):
-    data = json5.loads(source)
-    first_output = None
-    for config in YAML_CONFIGS:
-        # A fresh instance also prevents a failed dump contaminating later tests.
-        yaml = YAML(typ="safe", pure=True)
-        for attribute, value in config.items():
-            setattr(yaml, attribute, value)
-        output = BytesIO() if "encoding" in config else StringIO()
-        yaml.dump(data, output)
-        if first_output is None:
-            first_output = output.getvalue()
-    return first_output
-
 def json5_sut(source):
     accepted = False
 
@@ -164,12 +136,6 @@ SUT_CONFIG = {
     tomlsort_sut,
     "toml_sort",
     "*/toml_sort/tomlsort.py"),
-    SUT.YAML: (
-    JSON5_GRAMMAR,
-    yaml_sut,
-    "ruamel.yaml",
-    "*/ruamel/yaml/emitter.py"
-    ),
 }
 
 
@@ -177,18 +143,39 @@ class Strategy(Enum):
     RANDOM = "random"
     BASELINE = "baseline"
     HEURISTIC = "heuristic"
+    REPEAT = "repeat"
+    REUSE = "reuse"
+    RECUR = "recur"
 
 
 STRATEGY_CLASSES = {
     Strategy.RANDOM: RandomFuzzer,
     Strategy.BASELINE: GrammarFuzzer,
-    Strategy.HEURISTIC: HeuristicGrammarFuzzerFrequency
+    Strategy.HEURISTIC: HeuristicGrammarFuzzerFrequency,
+    Strategy.REPEAT: HeuristicGrammarFuzzerRepetition,
+    Strategy.REUSE: HeuristicGrammarFuzzerSubtreeReuse,
+    Strategy.RECUR: HeuristicGrammarFuzzerDepth,
 }
 
 
 DEFAULT_SUT = SUT.JSON5
 DEFAULT_STRATEGY = Strategy.BASELINE
 MAX_TESTS = 5000
-MAX_NONTERMINALS = 30
+MAX_NONTERMINALS = 100
 MUTATION_RATE = 0.30
+TREE_MUTATION_RATE = 0.25
 MAX_MUTATIONS = 3
+
+
+# If it is not a grammar based fuzzer, return it, otherwise, constructor stuff
+def create_generator(strategy, grammar):
+    generator_class = STRATEGY_CLASSES[strategy]
+
+    if issubclass(generator_class, GrammarFuzzer):
+        return generator_class(
+            trim_grammar(grammar),
+            start_symbol="<start>",
+            max_nonterminals=MAX_NONTERMINALS
+        )
+
+    return generator_class()

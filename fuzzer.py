@@ -10,10 +10,6 @@ import random
 from collections import defaultdict
 import json
 from fuzzingbook.GrammarFuzzer import tree_to_string
-
-
-
-
 import random
 import math
 from collections import defaultdict
@@ -286,12 +282,251 @@ class HeuristicGrammarFuzzerFrequency(GrammarFuzzer):
 
         return tree
 
+
+
+class HeuristicGrammarFuzzerRepetition(
+    HeuristicGrammarFuzzerFrequency
+):
+
+    def __init__(
+        self,
+        grammar,
+        *args,
+        repetition_probability=0.8,
+        **kwargs
+    ):
+        super().__init__(grammar, *args, **kwargs)
+
+        if not 0 <= repetition_probability <= 1:
+            raise ValueError(
+                "Repetition probability must be between 0 and 1"
+            )
+
+        self.repetition_probability = repetition_probability
+        self.previous_productions = {}
+
     # --------------------------------------------------
-    # Statistics
+    # Production selection
     # --------------------------------------------------
 
-    def get_production_statistics(self):
-        return dict(self.production_counts)
+    def select_heuristic_expansion(self, symbol, expansions):
 
-    def reset_production_counts(self):
-        self.production_counts.clear()
+        previous = self.previous_productions.get(symbol)
+
+        if (
+            previous is not None
+            and random.random() < self.repetition_probability
+        ):
+            index = previous
+
+        else:
+            index = random.randrange(len(expansions))
+
+        self.previous_productions[symbol] = index
+
+        return index
+
+    # --------------------------------------------------
+    # Reset repetition memory for each input
+    # --------------------------------------------------
+
+    def expand_tree(self, tree):
+
+        self.previous_productions.clear()
+
+        return super().expand_tree(tree)
+
+
+
+from copy import deepcopy
+
+
+class HeuristicGrammarFuzzerSubtreeReuse(
+    HeuristicGrammarFuzzerFrequency
+):
+
+    def __init__(
+        self,
+        grammar,
+        *args,
+        reuse_probability=0.3,
+        max_subtree_nodes=100,
+        **kwargs
+    ):
+        super().__init__(grammar, *args, **kwargs)
+
+        self.reuse_probability = reuse_probability
+        self.max_subtree_nodes = max_subtree_nodes
+
+        self.completed_subtrees = defaultdict(list)
+        self.reused_subtrees = 0
+
+    # --------------------------------------------------
+    # Save completed subtrees, with size limit
+    # --------------------------------------------------
+
+    def expand_tree_once(self, tree):
+
+        tree = super().expand_tree_once(tree)
+
+        symbol, children = tree
+        subtree_nodes = self.subtree_size(tree)
+
+        if (
+            symbol in self.grammar
+            and not self.any_possible_expansions(tree)
+            and 3 <= subtree_nodes <= self.max_subtree_nodes
+            and all_terminals(tree).strip()
+        ):
+            self.completed_subtrees[symbol].append(tree)
+
+        return tree
+
+    def subtree_size(self, tree):
+
+        symbol, children = tree
+
+        return 1 + sum(
+            self.subtree_size(child)
+            for child in (children or [])
+        )
+
+    # --------------------------------------------------
+    # Subtree reuse
+    # --------------------------------------------------
+
+    def expand_node_by_heuristic(self, node):
+
+        symbol, children = node
+        assert children is None
+
+        candidates = self.completed_subtrees[symbol]
+
+        if (
+            candidates
+            and random.random() < self.reuse_probability
+        ):
+            subtree = deepcopy(random.choice(candidates))
+
+            self.reused_subtrees += 1
+            self.count_subtree_productions(subtree)
+
+            return subtree
+
+        # Otherwise, use normal random expansion
+        return super().expand_node_by_heuristic(node)
+
+    def select_heuristic_expansion(self, symbol, expansions):
+
+        return random.randrange(len(expansions))
+
+    # --------------------------------------------------
+    # Count productions inside reused subtrees
+    # --------------------------------------------------
+
+    def count_subtree_productions(self, tree):
+
+        symbol, children = tree
+
+        if symbol in self.grammar and children is not None:
+
+            expansion = "".join(
+                child[0] for child in children
+            )
+
+            self.update_production_count(symbol, expansion)
+
+            for child in children:
+                self.count_subtree_productions(child)
+
+    # --------------------------------------------------
+    # Reset cache between generated inputs
+    # --------------------------------------------------
+
+    def expand_tree(self, tree):
+
+        self.completed_subtrees.clear()
+
+        return super().expand_tree(tree)
+
+
+
+class HeuristicGrammarFuzzerDepth(
+    HeuristicGrammarFuzzerFrequency
+):
+
+    def __init__(
+        self,
+        grammar,
+        *args,
+        recursive_weight=8.0,
+        **kwargs
+    ):
+        super().__init__(grammar, *args, **kwargs)
+
+        if recursive_weight < 1:
+            raise ValueError(
+                "Recursive weight must be at least 1"
+            )
+
+        self.recursive_weight = recursive_weight
+
+        # Build grammar dependency graph
+        self.dependencies = {
+            symbol: {
+                child
+                for production in productions
+                for child in nonterminals(production)
+            }
+            for symbol, productions in self.grammar.items()
+        }
+
+        # Precompute production weights
+        self.depth_weights = {
+            symbol: [
+                self.recursive_weight
+                if self.is_recursive(symbol, production)
+                else 1.0
+                for production in productions
+            ]
+            for symbol, productions in self.grammar.items()
+        }
+
+    # --------------------------------------------------
+    # Detect direct and indirect recursion
+    # --------------------------------------------------
+
+    def is_recursive(self, symbol, production):
+
+        visited = set()
+        remaining = list(nonterminals(production))
+
+        while remaining:
+
+            current = remaining.pop()
+
+            if current == symbol:
+                return True
+
+            if current in visited:
+                continue
+
+            visited.add(current)
+
+            remaining.extend(
+                self.dependencies.get(current, set())
+            )
+
+        return False
+
+    # --------------------------------------------------
+    # Weighted production selection
+    # --------------------------------------------------
+
+    def select_heuristic_expansion(self, symbol, expansions):
+
+        return random.choices(
+            range(len(expansions)),
+            weights=self.depth_weights[symbol],
+            k=1
+        )[0]

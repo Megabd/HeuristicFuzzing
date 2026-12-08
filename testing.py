@@ -4,11 +4,10 @@ import coverage
 import csv
 import time
 import argparse
-import random
 from pathlib import Path
 from datetime import datetime
-from fuzzingbook.Grammars import trim_grammar
-from fuzzingbook.MutationFuzzer import mutate
+from config import create_generator
+from mutation import mutate_input
 
 # Capture initialization coverage
 import_cov = coverage.Coverage(
@@ -24,7 +23,8 @@ from config import (
     Strategy, STRATEGY_CLASSES,
     DEFAULT_SUT, DEFAULT_STRATEGY,
     MAX_TESTS, MAX_NONTERMINALS,
-    MUTATION_RATE, MAX_MUTATIONS
+    MUTATION_RATE, MAX_MUTATIONS,
+    TREE_MUTATION_RATE
 )
 
 import_cov.stop()
@@ -38,15 +38,7 @@ def run_experiment(sut, strategy):
     else [parser_file]
     )
 
-    if (strategy == Strategy.RANDOM):
-        generator = STRATEGY_CLASSES[strategy](
-        )
-    else:
-        generator = STRATEGY_CLASSES[strategy](
-            trim_grammar(grammar),
-            start_symbol="<start>",
-            max_nonterminals=MAX_NONTERMINALS
-        )
+    generator = create_generator(strategy, grammar)
 
     # Coverage checkpoints
     checkpoints = {1, 5, 10, 25, 50, 100, MAX_TESTS}
@@ -65,14 +57,21 @@ def run_experiment(sut, strategy):
     
     for i in range(1, MAX_TESTS + 1):
         start_time = time.perf_counter()
+
+        # Generate input
         generated = generator.fuzz()
+        tree = getattr(generator, "derivation_tree", None)
 
-        # Occasionally mutate the grammar-generated input
-        if random.random() < MUTATION_RATE:
-            for _ in range(random.randint(1, MAX_MUTATIONS)):
-                generated = mutate(generated)
-            mutated_count += 1
+        # mutate input
+        generated, mutated = mutate_input(
+            generated,
+            tree,
+            mutation_rate=MUTATION_RATE,
+            tree_mutation_rate=TREE_MUTATION_RATE,
+            max_mutations=MAX_MUTATIONS
+        )
 
+        mutated_count += int(mutated)
         fuzzLength.append(len(generated))
 
         cov.start()
