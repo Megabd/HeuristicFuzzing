@@ -18,9 +18,9 @@ class HeuristicGrammarFuzzerCoverage(GrammarFuzzer):
         grammar,
         *args,
         selection="weighted",
-        reward_factor=1.5,
-        success_penalty=0.7,
-        failure_penalty=0.7,
+        reward_factor=1.2,
+        success_penalty=0.9,
+        failure_penalty=0.8,
         min_weight=0.01,
         max_weight=100.0,
         coverage=0,
@@ -79,12 +79,12 @@ class HeuristicGrammarFuzzerCoverage(GrammarFuzzer):
                     self.production_weights[production] *= (
                         self.reward_factor
                     )
-                """
+                
                 else:
                     self.production_weights[production] *= (
-                        self.success_penal
+                        self.success_penalty
                     )
-                """
+                
             self.coverage = coveragePercent
 
         else:
@@ -95,7 +95,7 @@ class HeuristicGrammarFuzzerCoverage(GrammarFuzzer):
                 self.production_weights[production] *= (
                     self.failure_penalty
                 )
-        """    
+            
         # Keep weights within reasonable boundaries
         for production in self.production_weights:
 
@@ -105,7 +105,7 @@ class HeuristicGrammarFuzzerCoverage(GrammarFuzzer):
                     self.max_weight,
                     self.production_weights[production]
                 )
-            )"""
+            )
 
     # --------------------------------------------------
     # Production selection
@@ -299,8 +299,9 @@ class HeuristicGrammarFuzzerCoverage(GrammarFuzzer):
 
     def fuzz(self, coveragePercent):
 
-        if self.lastTreeProductions:
-            self.adjust_production_weights(coveragePercent)
+        if self.coverage > 65:
+            if self.lastTreeProductions:
+                self.adjust_production_weights(coveragePercent)
 
         return super().fuzz()
 
