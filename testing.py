@@ -2,13 +2,15 @@ import io
 import coverage
 import csv
 import time
+import random
 import argparse
+from statistics import mean, stdev
 from pathlib import Path
 from datetime import datetime
 
 # Capture coverage of SUT initialization
 import_cov = coverage.Coverage(
-    source=["json5", "tomlkit", "toml_sort"],
+    source=["json5", "tomlkit", "toml_sort", "json_repair"],
     branch=True,
     data_file=None
 )
@@ -33,7 +35,10 @@ import_cov.stop()
 from mutation import mutate_input
 
 
-def run_experiment(sut, strategy):
+# Run a single independent experiment
+def run_experiment(sut, strategy, seed):
+    random.seed(seed)
+
     grammar, parser, _, parser_file = SUT_CONFIG[sut]
 
     parser_files = (
@@ -61,8 +66,6 @@ def run_experiment(sut, strategy):
         generator.update_coverage(
             cov.report(include=parser_files, file=io.StringIO())
         )
-
-    run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
 
     results = []
     accepted = rejected = crashes = 0
@@ -121,43 +124,136 @@ def run_experiment(sut, strategy):
         # Record results at checkpoints
         if i in checkpoints:
             results.append({
-                "run_id": run_id,
-                "parser": sut.value,
-                "strategy": strategy.value,
                 "inputs": i,
-                "coverage_pct": round(pct, 2),
-                "elapsed_seconds": round(total_time, 4),
+                "coverage_pct": pct,
+                "elapsed_seconds": total_time,
                 "accepted": accepted,
                 "rejected": rejected,
                 "crashes": crashes,
                 "mutated": mutated_count,
-                "fuzzLength": fuzz_lengths.copy()
+                "mean_fuzz_length": mean(fuzz_lengths)
             })
 
             fuzz_lengths.clear()
 
-    # Export results
+    return results, cov
+
+
+# Calculate mean and standard deviation across repetitions
+def aggregate_results(all_results, sut, strategy, run_id):
+    aggregated = []
+
+    metrics = [
+        "coverage_pct",
+        "elapsed_seconds",
+        "accepted",
+        "rejected",
+        "crashes",
+        "mutated",
+        "mean_fuzz_length"
+    ]
+
+    # Group results by checkpoint
+    for checkpoint_results in zip(*all_results):
+        row = {
+            "run_id": run_id,
+            "parser": sut.value,
+            "strategy": strategy.value,
+            "repetitions": len(all_results),
+            "inputs": checkpoint_results[0]["inputs"]
+        }
+
+        # Aggregate each metric across runs
+        for metric in metrics:
+            values = [result[metric] for result in checkpoint_results]
+
+            row[metric] = round(mean(values), 4)
+            row[f"{metric}_std"] = (
+                round(stdev(values), 4)
+                if len(values) > 1
+                else None
+            )
+
+        aggregated.append(row)
+
+    return aggregated
+
+
+# Run multiple experiments and export aggregated results
+def run_repeated_experiment(sut, strategy, repetitions):
+    run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    all_results = []
+
+    print(f"\n{sut.value} / {strategy.value}:")
+
+    # Run independent experiments using different seeds
+    for repetition in range(repetitions):
+        results, cov = run_experiment(
+            sut,
+            strategy,
+            seed=repetition
+        )
+
+        all_results.append(results)
+
+        final = results[-1]
+
+        print(
+            f"  Run {repetition + 1}/{repetitions}: "
+            f"Coverage: {final['coverage_pct']:.2f}% | "
+            f"Time: {final['elapsed_seconds']:.3f}s"
+        )
+
+    # Aggregate results
+    results = aggregate_results(
+        all_results,
+        sut,
+        strategy,
+        run_id
+    )
+
+    # Export aggregated CSV
     output_dir = Path("results")
     output_dir.mkdir(exist_ok=True)
 
-    filename = output_dir / f"{run_id}_{sut.value}_{strategy.value}.csv"
+    filename = output_dir / (
+        f"{run_id}_{sut.value}_{strategy.value}_{repetitions}runs.csv"
+    )
 
     with filename.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=results[0].keys())
         writer.writeheader()
         writer.writerows(results)
 
-    # Print experiment summary
-    print(f"{sut.value} / {strategy.value}:")
-    print(f"  Coverage: {pct:.2f}% | Time: {total_time:.3f}s")
-    print(f"  Accepted: {accepted} | Rejected: {rejected} | Crashes: {crashes}")
-    print(f"  Mutated: {mutated_count}")
-    print(f"  Saved: {filename}\n")
+    # Print aggregated experiment summary
+    final = results[-1]
 
-    # Export coverage reports
+    print("  Average results:")
+    print(f"    Coverage: {final['coverage_pct']:.2f}%")
+    print(f"    Time: {final['elapsed_seconds']:.3f}s")
+
+    if repetitions > 1:
+        print(f"    Coverage std: {final['coverage_pct_std']:.4f}")
+        print(f"    Time std: {final['elapsed_seconds_std']:.3f}s")
+
+    print(f"    Accepted: {final['accepted']:.1f}")
+    print(f"    Rejected: {final['rejected']:.1f}")
+    print(f"    Crashes: {final['crashes']:.1f}")
+    print(f"    Mutated: {final['mutated']:.1f}")
+    print(f"    Mean input length: {final['mean_fuzz_length']:.2f}")
+    print(f"    Saved: {filename}")
+
+    # Export coverage reports from the final repetition
+    parser_file = SUT_CONFIG[sut][3]
+    parser_files = (
+        parser_file if isinstance(parser_file, list)
+        else [parser_file]
+    )
+
     cov.html_report(
         directory=str(
-            output_dir / f"{run_id}_{sut.value}_{strategy.value}_html"
+            output_dir /
+            f"{run_id}_{sut.value}_{strategy.value}_last_run_html"
         ),
         include=parser_files,
         show_contexts=False
@@ -166,7 +262,8 @@ def run_experiment(sut, strategy):
     cov.json_report(
         include=parser_files,
         outfile=str(
-            output_dir / f"{run_id}_{sut.value}_{strategy.value}_coverage.json"
+            output_dir /
+            f"{run_id}_{sut.value}_{strategy.value}_last_run_coverage.json"
         ),
         pretty_print=True
     )
@@ -192,7 +289,17 @@ if __name__ == "__main__":
         default=None
     )
 
+    cli.add_argument(
+        "repetitions",
+        nargs="?",
+        type=int,
+        default=1
+    )
+
     args = cli.parse_args()
+
+    if args.repetitions < 1:
+        cli.error("Repetitions must be at least 1")
 
     # Select parsers
     suts = list(SUT) if args.sut == "all" else [SUT(args.sut)]
@@ -206,4 +313,8 @@ if __name__ == "__main__":
     # Run selected combinations
     for sut in suts:
         for strategy in strategies:
-            run_experiment(sut, strategy)
+            run_repeated_experiment(
+                sut,
+                strategy,
+                args.repetitions
+            )

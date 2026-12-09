@@ -29,14 +29,42 @@ from toml_sort.tomlsort import (
     SortOverrideConfiguration,
 )
 
+from json_repair import repair_json
+
+def jsonrepair_sut(source):
+    accepted = False
+
+    for config in JSONREPAIR_CONFIGS:
+        try:
+            repair_json(
+                source,
+                return_objects=True,
+                skip_json_loads=True,
+                **config
+            )
+            accepted = True
+
+        except ValueError:
+            pass
+
+    if not accepted:
+        raise ValueError("Rejected by all JSONREPAIR configurations")
+
 class SUT(Enum):
     JSON5 = "json5"
     TOML = "toml"
     TOMLSORT = "tomlsort"
+    JSONREPAIR = "jsonrepair"
 
 JSON5_CONFIGS = [
     {"strict": True, "consume_trailing": True},
     {"strict": False, "consume_trailing": False},
+]
+
+JSONREPAIR_CONFIGS = [
+    {},
+    {"stream_stable": True},
+    {"strict": True},
 ]
 
 TOMLSORT_CONFIGS = [
@@ -141,6 +169,20 @@ SUT_CONFIG = {
     tomlsort_sut,
     "toml_sort",
     "*/toml_sort/tomlsort.py"),
+    SUT.JSONREPAIR: (
+    JSON5_GRAMMAR,
+    jsonrepair_sut,
+    "json_repair",
+    [
+        "*/json_repair/json_parser.py",
+        "*/json_repair/parse_array.py",
+        "*/json_repair/parse_object.py",
+        "*/json_repair/parse_string.py",
+        "*/json_repair/parse_number.py",
+        "*/json_repair/parse_comment.py",
+        "*/json_repair/parser_parenthesized.py",
+    ]
+    ),
 }
 
 
