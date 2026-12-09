@@ -372,3 +372,66 @@ class Coverage(HeuristicFuzzer):
             self.production_weights[production] = 1.0
         self.coverage = 0
         self._feedback_pending = False
+
+class Hybrid(HeuristicFuzzer):
+    requires_coverage = True
+
+    def __init__(
+        self,
+        grammar,
+        *args,
+        stagnation_limit=150,
+        **kwargs
+    ):
+        super().__init__(grammar, *args, **kwargs)
+
+        self.heuristics = [
+            ProductionFreq(grammar, *args, **kwargs),
+            SymbolFreq(grammar, *args, **kwargs),
+            Recursion(grammar, *args, **kwargs),
+            Repetition(grammar, *args, **kwargs)
+        ]
+
+        self.current_index = 0
+        self.stagnation_limit = stagnation_limit
+        self.stagnation_count = 0
+        self.coverage = None
+
+    # Use the currently active heuristic
+    def select_heuristic_expansion(self, symbol, expansions):
+        return self.heuristics[
+            self.current_index
+        ].select_heuristic_expansion(symbol, expansions)
+
+    # Keep production counts updated for all heuristics
+    def track_production(self, symbol, expansion):
+        super().track_production(symbol, expansion)
+
+        for heuristic in self.heuristics:
+            heuristic.update_production_count(symbol, expansion)
+
+    # Reset input-specific state
+    def reset_input_state(self):
+        super().reset_input_state()
+
+        for heuristic in self.heuristics:
+            heuristic.reset_input_state()
+
+    # Check whether coverage has stagnated
+    def update_coverage(self, pct):
+        if self.coverage is None or pct > self.coverage:
+            self.coverage = pct
+            self.stagnation_count = 0
+        else:
+            self.stagnation_count += 1
+
+        if self.stagnation_count >= self.stagnation_limit:
+            self.switch_heuristic()
+
+    # Cycle to the next heuristic
+    def switch_heuristic(self):
+        self.current_index = (
+            self.current_index + 1
+        ) % len(self.heuristics)
+
+        self.stagnation_count = 0

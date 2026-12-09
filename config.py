@@ -15,6 +15,7 @@ from fuzzer import (
     SubtreeReuse,
     Recursion,
     Coverage,
+    Hybrid
 )
 
 from Grammar.json5_grammar import JSON5_GRAMMAR
@@ -152,6 +153,7 @@ class Strategy(Enum):
     REUSE = "reuse"
     RECURSION = "recursion"
     COVERAGE = "coverage"
+    HYBRID = "hybrid"
     
 STRATEGY_CLASSES = {
     Strategy.RANDOM: RandomFuzzer,
@@ -162,6 +164,7 @@ STRATEGY_CLASSES = {
     Strategy.REUSE: SubtreeReuse,
     Strategy.RECURSION: Recursion,
     Strategy.COVERAGE: Coverage,
+    Strategy.HYBRID: Hybrid
 }
 
 
