@@ -159,29 +159,34 @@ SUT_CONFIG = {
         "*/json5/parser.py"
     ),
     SUT.TOML: (
-    TOML_GRAMMAR,
-    tomlkit.loads,
-    "tomlkit",
-    "*/tomlkit/parser.py"
+        TOML_GRAMMAR,
+        tomlkit.loads,
+        "tomlkit",
+        [
+            "*/tomlkit/parser.py",
+            "*/tomlkit/source.py",
+            "*/tomlkit/_utils.py",
+        ]
     ),
     SUT.TOMLSORT: (
-    TOML_GRAMMAR,
-    tomlsort_sut,
-    "toml_sort",
-    "*/toml_sort/tomlsort.py"),
+        TOML_GRAMMAR,
+        tomlsort_sut,
+        "toml_sort",
+        "*/toml_sort/tomlsort.py"
+    ),
     SUT.JSONREPAIR: (
-    JSON5_GRAMMAR,
-    jsonrepair_sut,
-    "json_repair",
-    [
-        "*/json_repair/json_parser.py",
-        "*/json_repair/parse_array.py",
-        "*/json_repair/parse_object.py",
-        "*/json_repair/parse_string.py",
-        "*/json_repair/parse_number.py",
-        "*/json_repair/parse_comment.py",
-        "*/json_repair/parser_parenthesized.py",
-    ]
+        JSON5_GRAMMAR,
+        jsonrepair_sut,
+        "json_repair",
+        [
+            "*/json_repair/json_parser.py",
+            "*/json_repair/parse_array.py",
+            "*/json_repair/parse_object.py",
+            "*/json_repair/parse_string.py",
+            "*/json_repair/parse_number.py",
+            "*/json_repair/parse_comment.py",
+            "*/json_repair/parser_parenthesized.py",
+        ]
     ),
 }
 
@@ -213,7 +218,7 @@ STRATEGY_CLASSES = {
 # Experiment settings
 DEFAULT_SUT = SUT.JSON5
 DEFAULT_STRATEGY = Strategy.BASELINE
-MAX_TESTS = 5000
+MAX_TESTS = 8000
 
 # Generation settings
 MAX_NONTERMINALS = 100
@@ -222,7 +227,7 @@ MAX_STEPS = 200
 # Mutation settings
 MUTATION_RATE = 0.30
 TREE_MUTATION_RATE = 0.25
-MAX_MUTATIONS = 3
+MAX_MUTATIONS = 5
 
 
 # Initialize the selected fuzzer
